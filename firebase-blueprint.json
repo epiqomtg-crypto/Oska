@@ -1,0 +1,324 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Perfil privado del usuario autenticado con rol RBAC y sucursal asignada.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "editor", "sucursal", "viewer"] },
+        "branchId": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "branchId", "active", "createdAt", "updatedAt"]
+    },
+    "TeamDirectoryEntry": {
+      "title": "TeamDirectoryEntry",
+      "description": "Directorio público interno sin PII para asignar permisos sobre archivos Excel.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "editor", "sucursal", "viewer"] },
+        "branchId": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "branchId", "active", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Registro de administradores autorizados.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "grantedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "grantedByUid", "createdAt"]
+    },
+    "Branch": {
+      "title": "Branch",
+      "description": "Catálogo de sucursales de epiqo.",
+      "type": "object",
+      "properties": {
+        "branchId": { "type": "string", "minLength": 2, "maxLength": 24, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "city": { "type": "string", "maxLength": 80 },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["branchId", "name", "active", "updatedAt"]
+    },
+    "ExcelFile": {
+      "title": "ExcelFile",
+      "description": "Archivo Excel procesado con lista de control de acceso (quién puede ver o editar).",
+      "type": "object",
+      "properties": {
+        "fileId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "fileType": { "type": "string", "enum": ["PLANT_AUT_UNIFICADA", "CATALOGO", "VENTAS", "EXISTENCIAS", "OTRO"] },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "visibility": { "type": "string", "enum": ["private", "roles", "all"] },
+        "viewRoles": { "type": "array" },
+        "editRoles": { "type": "array" },
+        "allowedBranches": { "type": "array" },
+        "viewerUids": { "type": "array" },
+        "editorUids": { "type": "array" },
+        "sheetNames": { "type": "array" },
+        "catalogCount": { "type": "integer" },
+        "offersCount": { "type": "integer" },
+        "salesCount": { "type": "integer" },
+        "stockCount": { "type": "integer" },
+        "totalRows": { "type": "integer" },
+        "stripCostsForBranch": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "fileId", "fileName", "fileType", "ownerUid", "ownerName",
+        "visibility", "viewRoles", "editRoles", "allowedBranches",
+        "viewerUids", "editorUids", "sheetNames", "catalogCount",
+        "offersCount", "salesCount", "stockCount", "totalRows",
+        "stripCostsForBranch", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "ExcelSheetRow": {
+      "title": "ExcelSheetRow",
+      "description": "Fila normalizada extraída de hojas genéricas o de vista previa de un archivo Excel.",
+      "type": "object",
+      "properties": {
+        "rowId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fileId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sheetName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "rowIndex": { "type": "integer" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "visibility": { "type": "string", "enum": ["private", "roles", "all"] },
+        "viewRoles": { "type": "array" },
+        "viewerUids": { "type": "array" },
+        "editorUids": { "type": "array" },
+        "cells": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["rowId", "fileId", "sheetName", "rowIndex", "ownerUid", "visibility", "viewRoles", "viewerUids", "editorUids", "cells", "updatedAt"]
+    },
+    "CatalogItem": {
+      "title": "CatalogItem",
+      "description": "Artículo normalizado del catálogo de productos (sin campos de costo).",
+      "type": "object",
+      "properties": {
+        "ean": { "type": "integer" },
+        "sku": { "type": "string", "maxLength": 80 },
+        "sub": { "type": "string", "maxLength": 80 },
+        "nombre": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "linea": { "type": "string", "maxLength": 100 },
+        "color": { "type": "string", "maxLength": 80 },
+        "tallaMex": { "type": "string", "maxLength": 32 },
+        "tallaUsa": { "type": "string", "maxLength": 32 },
+        "genero": { "type": "string", "maxLength": 40 },
+        "ppub": { "type": "number" },
+        "marca": { "type": "string", "maxLength": 80 },
+        "sourceFileId": { "type": "string", "maxLength": 128 },
+        "active": { "type": "boolean" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ean", "nombre", "ppub", "active", "updatedByUid", "updatedAt"]
+    },
+    "CatalogCost": {
+      "title": "CatalogCost",
+      "description": "Costo unitario confidencial del producto (solo administradores).",
+      "type": "object",
+      "properties": {
+        "ean": { "type": "integer" },
+        "costo": { "type": "number" },
+        "sourceFileId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ean", "costo", "updatedAt"]
+    },
+    "OfferItem": {
+      "title": "OfferItem",
+      "description": "Oferta o descuento por EAN.",
+      "type": "object",
+      "properties": {
+        "ean": { "type": "integer" },
+        "precioOferta": { "type": "number" },
+        "descuento": { "type": "number" },
+        "disponible": { "type": "string", "enum": ["SI", "NO"] },
+        "sourceFileId": { "type": "string", "maxLength": 128 },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ean", "descuento", "disponible", "active", "updatedAt"]
+    },
+    "SaleRecord": {
+      "title": "SaleRecord",
+      "description": "Transacción de venta normalizada desde Excel o Punto de Venta.",
+      "type": "object",
+      "properties": {
+        "saleId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fecha": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "claveMes": { "type": "integer" },
+        "plaza": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "ean": { "type": "integer" },
+        "sku": { "type": "string", "maxLength": 80 },
+        "nombre": { "type": "string", "maxLength": 200 },
+        "linea": { "type": "string", "maxLength": 100 },
+        "marca": { "type": "string", "maxLength": 80 },
+        "tallaMex": { "type": "string", "maxLength": 32 },
+        "ppub": { "type": "number" },
+        "dcto": { "type": "number" },
+        "impDcto": { "type": "number" },
+        "precioVenta": { "type": "number" },
+        "cantidad": { "type": "integer" },
+        "impDctoFinal": { "type": "number" },
+        "importeVenta": { "type": "number" },
+        "folio": { "type": "string", "maxLength": 80 },
+        "pago": { "type": "string", "enum": ["EFECTIVO", "TARJETA", "COMBINADO", "OTRO"] },
+        "montoEfectivo": { "type": "number" },
+        "montoTarjeta": { "type": "number" },
+        "vendedor": { "type": "string", "maxLength": 120 },
+        "comentarios": { "type": "string", "maxLength": 300 },
+        "sourceFileId": { "type": "string", "maxLength": 128 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "saleId", "fecha", "claveMes", "plaza", "ean", "nombre",
+        "ppub", "dcto", "precioVenta", "cantidad", "importeVenta",
+        "folio", "pago", "createdByUid", "createdAt"
+      ]
+    },
+    "SaleCost": {
+      "title": "SaleCost",
+      "description": "Costo unitario y total por venta (solo administradores).",
+      "type": "object",
+      "properties": {
+        "saleId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "costo": { "type": "number" },
+        "costoFinal": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["saleId", "costo", "costoFinal", "createdAt"]
+    },
+    "InventoryStock": {
+      "title": "InventoryStock",
+      "description": "Existencias por sucursal y EAN.",
+      "type": "object",
+      "properties": {
+        "stockId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "branchId": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "ean": { "type": "integer" },
+        "nombre": { "type": "string", "maxLength": 200 },
+        "marca": { "type": "string", "maxLength": 80 },
+        "existenciaInicial": { "type": "number" },
+        "existenciaActual": { "type": "number" },
+        "sourceFileId": { "type": "string", "maxLength": 128 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["stockId", "branchId", "ean", "existenciaInicial", "existenciaActual", "updatedByUid", "updatedAt"]
+    },
+    "InventoryCount": {
+      "title": "InventoryCount",
+      "description": "Conteo físico, cíclico o mensual registrado por sucursal.",
+      "type": "object",
+      "properties": {
+        "countId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "branchId": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "date": { "type": "string", "minLength": 8, "maxLength": 16 },
+        "mode": { "type": "string", "enum": ["15", "mensual", "solicitud", "ciclico"] },
+        "brand": { "type": "string", "maxLength": 80 },
+        "countNo": { "type": "integer" },
+        "totalSkus": { "type": "integer" },
+        "matchedCount": { "type": "integer" },
+        "mismatchCount": { "type": "integer" },
+        "mismatchEans": { "type": "array" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["countId", "branchId", "date", "mode", "countNo", "totalSkus", "matchedCount", "mismatchCount", "mismatchEans", "createdByUid", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Bitácora de auditoría de cargas Excel, permisos RBAC, ventas y cortes.",
+      "type": "object",
+      "properties": {
+        "logId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "targetType": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["logId", "actorUid", "actorName", "action", "targetType", "targetId", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Perfiles privados de usuario con correo, rol RBAC y sucursal asignada."
+    },
+    "/team_directory/{uid}": {
+      "schema": { "$ref": "#/entities/TeamDirectoryEntry" },
+      "description": "Directorio interno sin PII para asignación de permisos de archivos."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Registro oficial de UIDs con privilegio de administrador."
+    },
+    "/branches/{branchId}": {
+      "schema": { "$ref": "#/entities/Branch" },
+      "description": "Catálogo de sucursales disponibles en el ERP."
+    },
+    "/excel_files/{fileId}": {
+      "schema": { "$ref": "#/entities/ExcelFile" },
+      "description": "Metadatos y permisos RBAC de archivos Excel procesados."
+    },
+    "/excel_files/{fileId}/sheet_rows/{rowId}": {
+      "schema": { "$ref": "#/entities/ExcelSheetRow" },
+      "description": "Filas estructuradas de vista previa o hojas personalizadas de cada Excel."
+    },
+    "/catalog_items/{eanId}": {
+      "schema": { "$ref": "#/entities/CatalogItem" },
+      "description": "Catálogo maestro de artículos (sin costos)."
+    },
+    "/catalog_costs/{eanId}": {
+      "schema": { "$ref": "#/entities/CatalogCost" },
+      "description": "Costos unitarios por artículo (acceso exclusivo de administrador)."
+    },
+    "/offers/{eanId}": {
+      "schema": { "$ref": "#/entities/OfferItem" },
+      "description": "Descuentos y disponibilidad web por EAN."
+    },
+    "/sales_records/{saleId}": {
+      "schema": { "$ref": "#/entities/SaleRecord" },
+      "description": "Registro normalizado de ventas por sucursal, fecha y EAN."
+    },
+    "/sales_costs/{saleId}": {
+      "schema": { "$ref": "#/entities/SaleCost" },
+      "description": "Costos de venta por transacción (acceso exclusivo de administrador)."
+    },
+    "/inventory_stock/{stockId}": {
+      "schema": { "$ref": "#/entities/InventoryStock" },
+      "description": "Existencias actuales e iniciales por sucursal y EAN."
+    },
+    "/inventory_counts/{countId}": {
+      "schema": { "$ref": "#/entities/InventoryCount" },
+      "description": "Conteos cíclicos, mensuales y auditorías registradas."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Bitácora inmutable de acciones en la plataforma."
+    }
+  }
+}

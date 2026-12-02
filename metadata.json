@@ -1,0 +1,6 @@
+{
+  "name": "epiqo ERP · Plataforma Sucursal",
+  "description": "Plataforma ERP minorista con ingesta de archivos Excel, control de acceso por roles (RBAC), punto de venta, inventarios y reportes analíticos.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

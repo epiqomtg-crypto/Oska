@@ -1,0 +1,667 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connectivity probe endpoint (read-only)
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // ---------- Global Primitives ----------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'antoniochir@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function userDocExists() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userRole() {
+      return userDocExists()
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role
+        : 'viewer';
+    }
+
+    function userActive() {
+      return userDocExists() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true;
+    }
+
+    function userBranch() {
+      return userDocExists()
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.branchId
+        : '';
+    }
+
+    function isEditor() {
+      return isAdmin() || (isVerifiedUser() && userActive() && userRole() == 'editor');
+    }
+
+    function isBranchOperator() {
+      return isAdmin() || isEditor() || (isVerifiedUser() && userActive() && userRole() == 'sucursal');
+    }
+
+    function isActiveMember() {
+      return isAdmin() || (isVerifiedUser() && userActive());
+    }
+
+    function isValidStringLen(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidRole(role) {
+      return role in ['admin', 'editor', 'sucursal', 'viewer'];
+    }
+
+    function isValidStringArray(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 128));
+    }
+
+    // ---------- Entity Validators ----------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'branchId', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'branchId', 'active', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && isValidStringLen(data.email, 3, 200)
+        && isValidStringLen(data.displayName, 1, 120)
+        && isValidRole(data.role)
+        && isValidStringLen(data.branchId, 2, 24)
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTeamDirectoryEntry(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'branchId', 'active', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'branchId', 'active', 'updatedAt'])
+        && isValidId(data.uid)
+        && isValidStringLen(data.displayName, 1, 120)
+        && isValidRole(data.role)
+        && isValidStringLen(data.branchId, 2, 24)
+        && data.active is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'grantedByUid', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'grantedByUid', 'createdAt'])
+        && isValidId(data.uid)
+        && isValidId(data.grantedByUid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBranch(data) {
+      return data.keys().hasAll(['branchId', 'name', 'active', 'updatedAt'])
+        && data.keys().hasOnly(['branchId', 'name', 'city', 'active', 'updatedAt'])
+        && isValidId(data.branchId)
+        && isValidStringLen(data.name, 1, 120)
+        && (!('city' in data) || isValidStringLen(data.city, 0, 80))
+        && data.active is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExcelFile(data) {
+      return data.keys().hasAll([
+          'fileId', 'fileName', 'fileType', 'ownerUid', 'ownerName',
+          'visibility', 'viewRoles', 'editRoles', 'allowedBranches',
+          'viewerUids', 'editorUids', 'sheetNames', 'catalogCount',
+          'offersCount', 'salesCount', 'stockCount', 'totalRows',
+          'stripCostsForBranch', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'fileId', 'fileName', 'fileType', 'ownerUid', 'ownerName',
+          'visibility', 'viewRoles', 'editRoles', 'allowedBranches',
+          'viewerUids', 'editorUids', 'sheetNames', 'catalogCount',
+          'offersCount', 'salesCount', 'stockCount', 'totalRows',
+          'stripCostsForBranch', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.fileId)
+        && isValidStringLen(data.fileName, 1, 180)
+        && data.fileType in ['PLANT_AUT_UNIFICADA', 'CATALOGO', 'VENTAS', 'EXISTENCIAS', 'OTRO']
+        && isValidId(data.ownerUid)
+        && isValidStringLen(data.ownerName, 1, 120)
+        && data.visibility in ['private', 'roles', 'all']
+        && isValidStringArray(data.viewRoles, 10)
+        && isValidStringArray(data.editRoles, 10)
+        && isValidStringArray(data.allowedBranches, 20)
+        && isValidStringArray(data.viewerUids, 50)
+        && isValidStringArray(data.editorUids, 50)
+        && isValidStringArray(data.sheetNames, 30)
+        && data.catalogCount is int && data.catalogCount >= 0
+        && data.offersCount is int && data.offersCount >= 0
+        && data.salesCount is int && data.salesCount >= 0
+        && data.stockCount is int && data.stockCount >= 0
+        && data.totalRows is int && data.totalRows >= 0
+        && data.stripCostsForBranch is bool
+        && data.status in ['active', 'archived']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSheetRow(data) {
+      return data.keys().hasAll(['rowId', 'fileId', 'sheetName', 'rowIndex', 'ownerUid', 'visibility', 'viewRoles', 'viewerUids', 'editorUids', 'cells', 'updatedAt'])
+        && data.keys().hasOnly(['rowId', 'fileId', 'sheetName', 'rowIndex', 'ownerUid', 'visibility', 'viewRoles', 'viewerUids', 'editorUids', 'cells', 'updatedAt'])
+        && isValidId(data.rowId)
+        && isValidId(data.fileId)
+        && isValidStringLen(data.sheetName, 1, 80)
+        && data.rowIndex is int && data.rowIndex >= 0
+        && isValidId(data.ownerUid)
+        && data.visibility in ['private', 'roles', 'all']
+        && isValidStringArray(data.viewRoles, 10)
+        && isValidStringArray(data.viewerUids, 50)
+        && isValidStringArray(data.editorUids, 50)
+        && data.cells is map && data.cells.keys().size() <= 40
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCatalogItem(data) {
+      return data.keys().hasAll(['ean', 'nombre', 'ppub', 'active', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ean', 'sku', 'sub', 'nombre', 'linea', 'color',
+          'tallaMex', 'tallaUsa', 'genero', 'ppub', 'marca',
+          'sourceFileId', 'active', 'updatedByUid', 'updatedAt'
+        ])
+        && data.ean is int && data.ean > 0
+        && (!('sku' in data) || isValidStringLen(data.sku, 0, 80))
+        && (!('sub' in data) || isValidStringLen(data.sub, 0, 80))
+        && isValidStringLen(data.nombre, 1, 200)
+        && (!('linea' in data) || isValidStringLen(data.linea, 0, 100))
+        && (!('color' in data) || isValidStringLen(data.color, 0, 80))
+        && (!('tallaMex' in data) || isValidStringLen(data.tallaMex, 0, 32))
+        && (!('tallaUsa' in data) || isValidStringLen(data.tallaUsa, 0, 32))
+        && (!('genero' in data) || isValidStringLen(data.genero, 0, 40))
+        && (data.ppub is number && data.ppub >= 0)
+        && (!('marca' in data) || isValidStringLen(data.marca, 0, 80))
+        && (!('sourceFileId' in data) || isValidStringLen(data.sourceFileId, 0, 128))
+        && data.active is bool
+        && isValidId(data.updatedByUid)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCatalogCost(data) {
+      return data.keys().hasAll(['ean', 'costo', 'updatedAt'])
+        && data.keys().hasOnly(['ean', 'costo', 'sourceFileId', 'updatedAt'])
+        && data.ean is int && data.ean > 0
+        && data.costo is number && data.costo >= 0
+        && (!('sourceFileId' in data) || isValidStringLen(data.sourceFileId, 0, 128))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOfferItem(data) {
+      return data.keys().hasAll(['ean', 'descuento', 'disponible', 'active', 'updatedAt'])
+        && data.keys().hasOnly(['ean', 'precioOferta', 'descuento', 'disponible', 'sourceFileId', 'active', 'updatedAt'])
+        && data.ean is int && data.ean > 0
+        && (!('precioOferta' in data) || (data.precioOferta is number && data.precioOferta >= 0))
+        && data.descuento is number && data.descuento >= 0 && data.descuento <= 1
+        && data.disponible in ['SI', 'NO']
+        && (!('sourceFileId' in data) || isValidStringLen(data.sourceFileId, 0, 128))
+        && data.active is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSaleRecord(data) {
+      return data.keys().hasAll([
+          'saleId', 'fecha', 'claveMes', 'plaza', 'ean', 'nombre',
+          'ppub', 'dcto', 'precioVenta', 'cantidad', 'importeVenta',
+          'folio', 'pago', 'createdByUid', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'saleId', 'fecha', 'claveMes', 'plaza', 'ean', 'sku',
+          'nombre', 'linea', 'marca', 'tallaMex', 'ppub', 'dcto',
+          'impDcto', 'precioVenta', 'cantidad', 'impDctoFinal', 'importeVenta',
+          'folio', 'pago', 'montoEfectivo', 'montoTarjeta', 'vendedor',
+          'comentarios', 'sourceFileId', 'createdByUid', 'createdAt'
+        ])
+        && isValidId(data.saleId)
+        && isValidStringLen(data.fecha, 10, 10) && data.fecha.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.claveMes is int && data.claveMes >= 200001
+        && isValidStringLen(data.plaza, 2, 24)
+        && data.ean is int && data.ean > 0
+        && (!('sku' in data) || isValidStringLen(data.sku, 0, 80))
+        && isValidStringLen(data.nombre, 1, 200)
+        && (!('linea' in data) || isValidStringLen(data.linea, 0, 100))
+        && (!('marca' in data) || isValidStringLen(data.marca, 0, 80))
+        && (!('tallaMex' in data) || isValidStringLen(data.tallaMex, 0, 32))
+        && data.ppub is number && data.ppub >= 0
+        && data.dcto is number && data.dcto >= 0 && data.dcto <= 1
+        && (!('impDcto' in data) || data.impDcto is number)
+        && data.precioVenta is number && data.precioVenta >= 0
+        && data.cantidad is int && data.cantidad != 0
+        && (!('impDctoFinal' in data) || data.impDctoFinal is number)
+        && data.importeVenta is number
+        && isValidStringLen(data.folio, 0, 80)
+        && data.pago in ['EFECTIVO', 'TARJETA', 'COMBINADO', 'OTRO']
+        && (!('montoEfectivo' in data) || data.montoEfectivo is number)
+        && (!('montoTarjeta' in data) || data.montoTarjeta is number)
+        && (!('vendedor' in data) || isValidStringLen(data.vendedor, 0, 120))
+        && (!('comentarios' in data) || isValidStringLen(data.comentarios, 0, 300))
+        && (!('sourceFileId' in data) || isValidStringLen(data.sourceFileId, 0, 128))
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSaleCost(data) {
+      return data.keys().hasAll(['saleId', 'costo', 'costoFinal', 'createdAt'])
+        && data.keys().hasOnly(['saleId', 'costo', 'costoFinal', 'createdAt'])
+        && isValidId(data.saleId)
+        && data.costo is number && data.costo >= 0
+        && data.costoFinal is number
+        && data.createdAt is timestamp;
+    }
+
+    function isValidInventoryStock(data) {
+      return data.keys().hasAll(['stockId', 'branchId', 'ean', 'existenciaInicial', 'existenciaActual', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['stockId', 'branchId', 'ean', 'nombre', 'marca', 'existenciaInicial', 'existenciaActual', 'sourceFileId', 'updatedByUid', 'updatedAt'])
+        && isValidId(data.stockId)
+        && isValidStringLen(data.branchId, 2, 24)
+        && data.ean is int && data.ean > 0
+        && (!('nombre' in data) || isValidStringLen(data.nombre, 0, 200))
+        && (!('marca' in data) || isValidStringLen(data.marca, 0, 80))
+        && data.existenciaInicial is number
+        && data.existenciaActual is number
+        && (!('sourceFileId' in data) || isValidStringLen(data.sourceFileId, 0, 128))
+        && isValidId(data.updatedByUid)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInventoryCount(data) {
+      return data.keys().hasAll(['countId', 'branchId', 'date', 'mode', 'countNo', 'totalSkus', 'matchedCount', 'mismatchCount', 'mismatchEans', 'createdByUid', 'createdAt'])
+        && data.keys().hasOnly(['countId', 'branchId', 'date', 'mode', 'brand', 'countNo', 'totalSkus', 'matchedCount', 'mismatchCount', 'mismatchEans', 'createdByUid', 'createdAt'])
+        && isValidId(data.countId)
+        && isValidStringLen(data.branchId, 2, 24)
+        && isValidStringLen(data.date, 8, 16)
+        && data.mode in ['15', 'mensual', 'solicitud', 'ciclico']
+        && (!('brand' in data) || isValidStringLen(data.brand, 0, 80))
+        && data.countNo is int && data.countNo >= 1
+        && data.totalSkus is int && data.totalSkus >= 0
+        && data.matchedCount is int && data.matchedCount >= 0
+        && data.mismatchCount is int && data.mismatchCount >= 0
+        && data.mismatchEans is list && data.mismatchEans.size() <= 200 && (data.mismatchEans.size() == 0 || data.mismatchEans[0] is int)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['logId', 'actorUid', 'actorName', 'action', 'targetType', 'targetId', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['logId', 'actorUid', 'actorName', 'action', 'targetType', 'targetId', 'summary', 'createdAt'])
+        && isValidId(data.logId)
+        && isValidId(data.actorUid)
+        && isValidStringLen(data.actorName, 1, 120)
+        && isValidStringLen(data.action, 1, 80)
+        && isValidStringLen(data.targetType, 1, 60)
+        && isValidStringLen(data.targetId, 1, 128)
+        && isValidStringLen(data.summary, 1, 300)
+        && data.createdAt is timestamp;
+    }
+
+    // ---------- File ACL Helpers ----------
+    function canViewFileDoc(f) {
+      return f.ownerUid == request.auth.uid
+        || f.visibility == 'all'
+        || request.auth.uid in f.viewerUids
+        || request.auth.uid in f.editorUids
+        || (f.visibility == 'roles' && userActive() && userRole() in f.viewRoles && ('ALL' in f.allowedBranches || userBranch() in f.allowedBranches));
+    }
+
+    function canEditFileDoc(f) {
+      return isAdmin()
+        || (f.status == 'active' && (
+          f.ownerUid == request.auth.uid
+          || request.auth.uid in f.editorUids
+          || (f.visibility == 'roles' && userActive() && userRole() in f.editRoles && ('ALL' in f.allowedBranches || userBranch() in f.allowedBranches))
+        ));
+    }
+
+    // ---------- Collection Rules ----------
+    match /users/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(uid)
+        && isValidUserProfile(incoming())
+        && incoming().uid == uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            isOwner(uid)
+            && incoming().role == 'viewer'
+            && incoming().active == true
+          )
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(uid)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            isOwner(uid)
+            && incoming().role == existing().role
+            && incoming().branchId == existing().branchId
+            && incoming().active == existing().active
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    match /team_directory/{uid} {
+      allow get: if isActiveMember() && isValidId(uid);
+      allow list: if isActiveMember() && resource.data.active == true;
+      allow create: if isVerifiedUser()
+        && isValidId(uid)
+        && isValidTeamDirectoryEntry(incoming())
+        && incoming().uid == uid
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (isOwner(uid) && incoming().role == 'viewer' && incoming().active == true));
+      allow update: if isVerifiedUser()
+        && isValidId(uid)
+        && isValidTeamDirectoryEntry(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            isOwner(uid)
+            && incoming().role == existing().role
+            && incoming().branchId == existing().branchId
+            && incoming().active == existing().active
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(uid)
+        && isValidAdminRecord(incoming())
+        && incoming().uid == uid
+        && incoming().grantedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (isAdmin() || (isBootstrappedAdmin() && isOwner(uid)));
+      allow update: if false;
+      allow delete: if isBootstrappedAdmin() && isValidId(uid);
+    }
+
+    match /branches/{branchId} {
+      allow get: if isSignedIn() && isValidId(branchId);
+      allow list: if isSignedIn() && resource.data.active == true;
+      allow create, update: if isAdmin() && isValidId(branchId) && isValidBranch(incoming()) && incoming().branchId == branchId && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(branchId);
+    }
+
+    match /excel_files/{fileId} {
+      allow get: if isSignedIn() && isValidId(fileId) && (isAdmin() || canViewFileDoc(existing()));
+      allow list: if isVerifiedUser() && (
+        isBootstrappedAdmin()
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        || resource.data.ownerUid == request.auth.uid
+        || resource.data.visibility == 'all'
+        || request.auth.uid in resource.data.viewerUids
+        || request.auth.uid in resource.data.editorUids
+        || (
+          resource.data.visibility == 'roles'
+          && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in resource.data.viewRoles
+        )
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(fileId)
+        && isValidExcelFile(incoming())
+        && incoming().fileId == fileId
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isBranchOperator();
+      allow update: if isVerifiedUser()
+        && isValidId(fileId)
+        && isValidExcelFile(incoming())
+        && incoming().fileId == existing().fileId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().ownerUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fileName', 'visibility', 'viewRoles', 'editRoles', 'allowedBranches',
+              'viewerUids', 'editorUids', 'sheetNames', 'catalogCount', 'offersCount',
+              'salesCount', 'stockCount', 'totalRows', 'stripCostsForBranch', 'status', 'updatedAt'
+            ])
+          )
+          || (
+            existing().status == 'active'
+            && canEditFileDoc(existing())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'sheetNames', 'catalogCount', 'offersCount', 'salesCount', 'stockCount', 'totalRows', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(fileId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+
+      match /sheet_rows/{rowId} {
+        allow get: if isSignedIn() && isValidId(fileId) && isValidId(rowId) && (
+          isAdmin()
+          || canViewFileDoc(get(/databases/$(database)/documents/excel_files/$(fileId)).data)
+        );
+        allow list: if isVerifiedUser() && (
+          isBootstrappedAdmin()
+          || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+          || resource.data.ownerUid == request.auth.uid
+          || resource.data.visibility == 'all'
+          || request.auth.uid in resource.data.viewerUids
+          || request.auth.uid in resource.data.editorUids
+          || (
+            resource.data.visibility == 'roles'
+            && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true
+            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in resource.data.viewRoles
+          )
+        );
+        allow create: if isVerifiedUser()
+          && isValidId(fileId)
+          && isValidId(rowId)
+          && isValidSheetRow(incoming())
+          && incoming().rowId == rowId
+          && incoming().fileId == fileId
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/excel_files/$(fileId))
+          && canEditFileDoc(get(/databases/$(database)/documents/excel_files/$(fileId)).data);
+        allow update: if isVerifiedUser()
+          && isValidId(fileId)
+          && isValidId(rowId)
+          && isValidSheetRow(incoming())
+          && incoming().rowId == existing().rowId
+          && incoming().fileId == existing().fileId
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/excel_files/$(fileId))
+          && canEditFileDoc(get(/databases/$(database)/documents/excel_files/$(fileId)).data)
+          && (
+            isAdmin() || incoming().diff(existing()).affectedKeys().hasOnly(['cells', 'visibility', 'viewRoles', 'viewerUids', 'editorUids', 'updatedAt'])
+          );
+        allow delete: if isVerifiedUser()
+          && isValidId(fileId)
+          && isValidId(rowId)
+          && exists(/databases/$(database)/documents/excel_files/$(fileId))
+          && canEditFileDoc(get(/databases/$(database)/documents/excel_files/$(fileId)).data);
+      }
+    }
+
+    match /catalog_items/{eanId} {
+      allow get: if isActiveMember() && isValidId(eanId);
+      allow list: if isActiveMember() && resource.data.active == true;
+      allow create, update: if isEditor()
+        && isValidId(eanId)
+        && isValidCatalogItem(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(eanId);
+    }
+
+    match /catalog_costs/{eanId} {
+      allow get: if isAdmin() && isValidId(eanId);
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && isValidId(eanId)
+        && isValidCatalogCost(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(eanId);
+    }
+
+    match /offers/{eanId} {
+      allow get: if isActiveMember() && isValidId(eanId);
+      allow list: if isActiveMember() && resource.data.active == true;
+      allow create, update: if isEditor()
+        && isValidId(eanId)
+        && isValidOfferItem(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(eanId);
+    }
+
+    match /sales_records/{saleId} {
+      allow get: if isActiveMember() && isValidId(saleId) && (isEditor() || existing().createdByUid == request.auth.uid || existing().plaza == userBranch());
+      allow list: if isVerifiedUser() && (
+        isBootstrappedAdmin()
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        || (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true
+          && (
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'editor'
+            || resource.data.createdByUid == request.auth.uid
+            || resource.data.plaza == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.branchId
+          )
+        )
+      );
+      allow create: if isBranchOperator()
+        && isValidId(saleId)
+        && isValidSaleRecord(incoming())
+        && incoming().saleId == saleId
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (isEditor() || incoming().plaza == userBranch());
+      allow update: if isEditor()
+        && isValidId(saleId)
+        && isValidSaleRecord(incoming())
+        && incoming().saleId == existing().saleId
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(saleId);
+    }
+
+    match /sales_costs/{saleId} {
+      allow get: if isAdmin() && isValidId(saleId);
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && isValidId(saleId)
+        && isValidSaleCost(incoming())
+        && incoming().saleId == saleId
+        && incoming().createdAt == request.time;
+      allow delete: if isAdmin() && isValidId(saleId);
+    }
+
+    match /inventory_stock/{stockId} {
+      allow get: if isActiveMember() && isValidId(stockId) && (isEditor() || existing().branchId == userBranch());
+      allow list: if isVerifiedUser() && (
+        isBootstrappedAdmin()
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        || (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true
+          && (
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'editor'
+            || resource.data.updatedByUid == request.auth.uid
+            || resource.data.branchId == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.branchId
+          )
+        )
+      );
+      allow create, update: if isBranchOperator()
+        && isValidId(stockId)
+        && isValidInventoryStock(incoming())
+        && incoming().stockId == stockId
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (isEditor() || incoming().branchId == userBranch());
+      allow delete: if isAdmin() && isValidId(stockId);
+    }
+
+    match /inventory_counts/{countId} {
+      allow get: if isActiveMember() && isValidId(countId) && (isEditor() || existing().createdByUid == request.auth.uid || existing().branchId == userBranch());
+      allow list: if isVerifiedUser() && (
+        isBootstrappedAdmin()
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        || (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true
+          && (
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'editor'
+            || resource.data.createdByUid == request.auth.uid
+            || resource.data.branchId == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.branchId
+          )
+        )
+      );
+      allow create: if isBranchOperator()
+        && isValidId(countId)
+        && isValidInventoryCount(incoming())
+        && incoming().countId == countId
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (isEditor() || incoming().branchId == userBranch());
+      allow update: if isAdmin() && isValidId(countId) && isValidInventoryCount(incoming());
+      allow delete: if isAdmin() && isValidId(countId);
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isActiveMember() && isValidId(logId) && (isAdmin() || existing().actorUid == request.auth.uid);
+      allow list: if isActiveMember() && (isAdmin() || resource.data.actorUid == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(logId)
+        && isValidAuditLog(incoming())
+        && incoming().logId == logId
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}
